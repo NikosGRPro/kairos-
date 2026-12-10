@@ -1,0 +1,1742 @@
+<!DOCTYPE html>
+<html lang="el" class="dark">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <title>Παγκόσμιος Καιρός 3D — Διαδραστική Υδρόγειος</title>
+  
+  <!-- Tailwind CSS CDN -->
+  <script src="https://cdn.tailwindcss.com"></script>
+  
+  <!-- Google Fonts: Inter -->
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700;800&display=swap" rel="stylesheet">
+  
+  <!-- FontAwesome Icons -->
+  <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.5.1/css/all.min.css">
+
+  <!-- Three.js, OrbitControls & TopoJSON -->
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/controls/OrbitControls.js"></script>
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/topojson/3.0.2/topojson.min.js"></script>
+
+  <script>
+    tailwind.config = {
+      darkMode: 'class',
+      theme: {
+        extend: {
+          fontFamily: {
+            sans: ['Inter', 'sans-serif'],
+          },
+          colors: {
+            space: '#050814',
+            glass: 'rgba(13, 19, 38, 0.72)',
+            glassBorder: 'rgba(255, 255, 255, 0.12)',
+          }
+        }
+      }
+    }
+  </script>
+
+  <style>
+    * {
+      box-sizing: border-box;
+      -webkit-tap-highlight-color: transparent;
+    }
+
+    html, body {
+      margin: 0;
+      padding: 0;
+      width: 100%;
+      height: 100%;
+      overflow: hidden;
+      background-color: #03050c;
+      font-family: 'Inter', sans-serif;
+      color: #f8fafc;
+      user-select: none;
+    }
+
+    #globe-container {
+      position: fixed;
+      inset: 0;
+      width: 100vw;
+      height: 100vh;
+      z-index: 1;
+      cursor: grab;
+    }
+
+    #globe-container:active {
+      cursor: grabbing;
+    }
+
+    /* Glassmorphism Panels & Pills */
+    .glass-panel {
+      background: rgba(11, 17, 34, 0.78);
+      backdrop-filter: blur(18px);
+      -webkit-backdrop-filter: blur(18px);
+      border: 1px solid rgba(255, 255, 255, 0.12);
+      box-shadow: 0 20px 50px rgba(0, 0, 0, 0.55), inset 0 1px 0 rgba(255, 255, 255, 0.08);
+    }
+
+    .glass-pill {
+      background: rgba(15, 23, 42, 0.74);
+      backdrop-filter: blur(14px);
+      -webkit-backdrop-filter: blur(14px);
+      border: 1px solid rgba(255, 255, 255, 0.12);
+      transition: all 0.2s cubic-bezier(0.4, 0, 0.2, 1);
+    }
+
+    .glass-pill:hover {
+      background: rgba(30, 41, 59, 0.88);
+      border-color: rgba(56, 189, 248, 0.45);
+      transform: translateY(-1px);
+    }
+
+    /* Custom Scrollbar */
+    .custom-scroll::-webkit-scrollbar {
+      width: 5px;
+      height: 5px;
+    }
+    .custom-scroll::-webkit-scrollbar-track {
+      background: rgba(255, 255, 255, 0.03);
+      border-radius: 10px;
+    }
+    .custom-scroll::-webkit-scrollbar-thumb {
+      background: rgba(148, 163, 184, 0.3);
+      border-radius: 10px;
+    }
+    .custom-scroll::-webkit-scrollbar-thumb:hover {
+      background: rgba(56, 189, 248, 0.5);
+    }
+
+    /* 3D Projected Labels Layer */
+    #labels-layer {
+      position: fixed;
+      inset: 0;
+      pointer-events: none;
+      z-index: 5;
+      overflow: hidden;
+    }
+
+    /* City Labels */
+    .city-label {
+      position: absolute;
+      transform: translate(-50%, -50%);
+      display: flex;
+      align-items: center;
+      gap: 4px;
+      padding: 2px 7px;
+      border-radius: 999px;
+      font-size: 11px;
+      font-weight: 500;
+      letter-spacing: 0.01em;
+      color: rgba(241, 245, 249, 0.94);
+      background: rgba(8, 13, 28, 0.68);
+      border: 1px solid rgba(255, 255, 255, 0.14);
+      backdrop-filter: blur(4px);
+      white-space: nowrap;
+      pointer-events: auto;
+      cursor: pointer;
+      transition: opacity 0.18s ease, transform 0.15s ease, background-color 0.15s ease;
+    }
+
+    .city-label:hover {
+      background: rgba(14, 165, 233, 0.88);
+      border-color: #7dd3fc;
+      color: #ffffff;
+      transform: translate(-50%, -50%) scale(1.08);
+      z-index: 20;
+    }
+
+    .city-label .dot {
+      width: 5px;
+      height: 5px;
+      border-radius: 50%;
+      background: #38bdf8;
+      box-shadow: 0 0 6px #38bdf8;
+    }
+
+    .city-label.selected-pin-label {
+      background: rgba(249, 115, 22, 0.92);
+      border-color: #fdba74;
+      color: #fff;
+      font-weight: 700;
+      font-size: 12px;
+      padding: 3px 10px;
+      box-shadow: 0 4px 16px rgba(249, 115, 22, 0.55);
+      z-index: 25;
+      transform: translate(-50%, -145%);
+    }
+
+    .city-label.selected-pin-label .dot {
+      background: #fff;
+      box-shadow: 0 0 8px #fff;
+    }
+
+    /* Country Labels (Distinct Uppercase Gold Typography) */
+    .country-label {
+      position: absolute;
+      transform: translate(-50%, -50%);
+      font-size: 11px;
+      font-weight: 800;
+      text-transform: uppercase;
+      letter-spacing: 0.14em;
+      color: rgba(253, 230, 138, 0.94);
+      text-shadow:
+        0 1px 3px rgba(0, 0, 0, 0.95),
+        0 0 8px rgba(2, 6, 23, 0.95),
+        0 0 2px rgba(0, 0, 0, 1);
+      padding: 2px 6px;
+      border-radius: 6px;
+      white-space: nowrap;
+      pointer-events: auto;
+      cursor: pointer;
+      user-select: none;
+      transition: opacity 0.2s ease, transform 0.16s ease, color 0.16s ease, background-color 0.16s ease;
+    }
+
+    .country-label:hover {
+      color: #ffffff;
+      background: rgba(245, 158, 11, 0.32);
+      transform: translate(-50%, -50%) scale(1.1);
+      z-index: 18;
+    }
+
+    .country-label.tier-1 {
+      font-size: 12px;
+      letter-spacing: 0.18em;
+    }
+
+    .country-label.tier-3 {
+      font-size: 10px;
+      letter-spacing: 0.11em;
+    }
+
+    .active-toggle {
+      background: rgba(14, 165, 233, 0.25) !important;
+      border-color: rgba(56, 189, 248, 0.65) !important;
+      color: #e0f2fe !important;
+    }
+
+    /* Mobile Drawer Transitions */
+    @media (max-width: 767px) {
+      #weather-drawer {
+        transition: transform 0.35s cubic-bezier(0.16, 1, 0.3, 1);
+      }
+      #weather-drawer.drawer-collapsed {
+        transform: translateY(calc(100% - 76px));
+      }
+    }
+  </style>
+</head>
+<body>
+
+  <!-- 3D WebGL Canvas Container -->
+  <div id="globe-container"></div>
+
+  <!-- 3D Projected HTML Labels Container -->
+  <div id="labels-layer"></div>
+
+  <!-- Top Navigation, Search & Layer Controls -->
+  <header class="fixed top-0 left-0 right-0 z-30 p-3 sm:p-4 pointer-events-none flex flex-col lg:flex-row lg:items-start lg:justify-between gap-3">
+    
+    <!-- Brand & Search Column -->
+    <div class="flex flex-col gap-2.5 w-full lg:max-w-md pointer-events-auto">
+      
+      <!-- Brand Header -->
+      <div class="flex items-center justify-between glass-panel rounded-2xl px-4 py-2.5">
+        <div class="flex items-center gap-3">
+          <div class="w-9 h-9 rounded-xl bg-gradient-to-br from-sky-400 to-blue-600 flex items-center justify-center shadow-lg shadow-sky-500/30">
+            <i class="fa-solid fa-earth-europe text-white text-lg"></i>
+          </div>
+          <div>
+            <h1 class="text-sm sm:text-base font-bold tracking-tight text-white leading-tight">
+              Παγκόσμιος Καιρός <span class="text-sky-400">3D</span>
+            </h1>
+            <p class="text-[11px] text-slate-400">Περιστρέψτε τον πλανήτη ή αναζητήστε πόλη / χωριό</p>
+          </div>
+        </div>
+        <button id="btn-help" title="Οδηγίες χρήσης" class="w-8 h-8 rounded-xl bg-white/5 hover:bg-white/10 text-slate-300 flex items-center justify-center transition">
+          <i class="fa-solid fa-circle-info text-sm"></i>
+        </button>
+      </div>
+
+      <!-- Live Geocoding Search Box -->
+      <div class="relative">
+        <div class="glass-panel rounded-2xl flex items-center px-3.5 py-2.5 focus-within:border-sky-400/70 transition">
+          <i class="fa-solid fa-magnifying-glass text-sky-400 mr-3 text-sm"></i>
+          <input 
+            id="search-input" 
+            type="text" 
+            autocomplete="off"
+            placeholder="Αναζήτηση πόλης, χωριού ή χώρας (π.χ. Μουζάκι, Αθήνα, Τόκιο)..." 
+            class="w-full bg-transparent text-sm text-white placeholder-slate-400 focus:outline-none"
+          />
+          <button id="search-clear" class="hidden text-slate-400 hover:text-white ml-2 p-1">
+            <i class="fa-solid fa-xmark text-sm"></i>
+          </button>
+          <div id="search-spinner" class="hidden ml-2">
+            <i class="fa-solid fa-circle-notch fa-spin text-sky-400 text-sm"></i>
+          </div>
+        </div>
+
+        <!-- Autocomplete Results Dropdown -->
+        <div id="search-results" class="hidden absolute left-0 right-0 mt-2 glass-panel rounded-2xl overflow-hidden max-h-72 overflow-y-auto custom-scroll z-50 divide-y divide-white/10">
+          <!-- Populated dynamically -->
+        </div>
+      </div>
+
+      <!-- Quick Jump Cities -->
+      <div class="flex items-center gap-1.5 overflow-x-auto custom-scroll pb-1">
+        <span class="text-[11px] text-slate-400 font-medium px-1 shrink-0"><i class="fa-solid fa-bolt text-amber-400 mr-1"></i>Γρήγορα:</span>
+        <button data-lat="37.9838" data-lon="23.7275" data-name="Αθήνα" data-country="Ελλάδα" class="quick-city glass-pill px-2.5 py-1 rounded-xl text-xs text-slate-200 shrink-0">Αθήνα</button>
+        <button data-lat="40.6401" data-lon="22.9444" data-name="Θεσσαλονίκη" data-country="Ελλάδα" class="quick-city glass-pill px-2.5 py-1 rounded-xl text-xs text-slate-200 shrink-0">Θεσσαλονίκη</button>
+        <button data-lat="39.4297" data-lon="21.6636" data-name="Μουζάκι" data-country="Ελλάδα" class="quick-city glass-pill px-2.5 py-1 rounded-xl text-xs text-slate-200 shrink-0">Μουζάκι</button>
+        <button data-lat="39.3640" data-lon="21.9214" data-name="Καρδίτσα" data-country="Ελλάδα" class="quick-city glass-pill px-2.5 py-1 rounded-xl text-xs text-slate-200 shrink-0">Καρδίτσα</button>
+        <button data-lat="51.5074" data-lon="-0.1278" data-name="Λονδίνο" data-country="Ηνωμένο Βασίλειο" class="quick-city glass-pill px-2.5 py-1 rounded-xl text-xs text-slate-200 shrink-0">Λονδίνο</button>
+        <button data-lat="40.7128" data-lon="-74.0060" data-name="Νέα Υόρκη" data-country="ΗΠΑ" class="quick-city glass-pill px-2.5 py-1 rounded-xl text-xs text-slate-200 shrink-0">Νέα Υόρκη</button>
+        <button data-lat="35.6762" data-lon="139.6503" data-name="Τόκιο" data-country="Ιαπωνία" class="quick-city glass-pill px-2.5 py-1 rounded-xl text-xs text-slate-200 shrink-0">Τόκιο</button>
+        <button data-lat="64.1466" data-lon="-21.9426" data-name="Ρέικιαβικ" data-country="Ισλανδία" class="quick-city glass-pill px-2.5 py-1 rounded-xl text-xs text-slate-200 shrink-0">Ρέικιαβικ</button>
+      </div>
+    </div>
+
+    <!-- Globe Layer Controls -->
+    <div class="flex flex-wrap items-center gap-2 pointer-events-auto self-start">
+      <button id="toggle-borders" class="glass-pill active-toggle px-3 py-2 rounded-xl text-xs font-medium flex items-center gap-2" title="Εμφάνιση/Απόκρυψη συνόρων χωρών">
+        <i class="fa-solid fa-draw-polygon text-sky-400"></i>
+        <span>Σύνορα</span>
+      </button>
+
+      <button id="toggle-countries" class="glass-pill active-toggle px-3 py-2 rounded-xl text-xs font-medium flex items-center gap-2" title="Εμφάνιση/Απόκρυψη ονομάτων χωρών">
+        <i class="fa-solid fa-flag text-amber-400"></i>
+        <span>Χώρες</span>
+      </button>
+
+      <button id="toggle-labels" class="glass-pill active-toggle px-3 py-2 rounded-xl text-xs font-medium flex items-center gap-2" title="Εμφάνιση/Απόκρυψη ονομάτων πόλεων">
+        <i class="fa-solid fa-tags text-sky-400"></i>
+        <span>Πόλεις</span>
+      </button>
+
+      <button id="toggle-rotate" class="glass-pill active-toggle px-3 py-2 rounded-xl text-xs font-medium flex items-center gap-2" title="Αυτόματη περιστροφή πλανήτη">
+        <i class="fa-solid fa-rotate text-sky-400"></i>
+        <span class="hidden sm:inline">Περιστροφή</span>
+      </button>
+
+      <button id="toggle-lighting" class="glass-pill px-3 py-2 rounded-xl text-xs font-medium flex items-center gap-2" title="Εναλλαγή Φωτισμού (Ημέρα / Ρεαλιστικός Ήλιος)">
+        <i class="fa-solid fa-sun text-amber-400"></i>
+        <span class="hidden sm:inline" id="lighting-label">Πλήρες Φως</span>
+      </button>
+
+      <button id="btn-reset-view" class="glass-pill px-3 py-2 rounded-xl text-xs font-medium flex items-center gap-2" title="Επαναφορά κάμερας">
+        <i class="fa-solid fa-compress-arrows-alt text-slate-300"></i>
+      </button>
+    </div>
+
+  </header>
+
+  <!-- Toast / Status Notification Banner -->
+  <div id="toast-message" class="fixed top-44 lg:top-24 left-1/2 -translate-x-1/2 z-40 pointer-events-none opacity-0 transition-opacity duration-300">
+    <div class="glass-panel px-4 py-2 rounded-full text-xs font-medium text-sky-200 flex items-center gap-2 shadow-xl">
+      <i class="fa-solid fa-location-crosshairs text-sky-400"></i>
+      <span id="toast-text">Κάντε κλικ οπουδήποτε στον πλανήτη</span>
+    </div>
+  </div>
+
+  <!-- Weather Details Dashboard Panel -->
+  <aside id="weather-drawer" class="fixed bottom-0 left-0 right-0 md:top-20 md:right-4 md:bottom-4 md:left-auto md:w-[390px] z-30 glass-panel rounded-t-3xl md:rounded-3xl flex flex-col max-h-[82vh] md:max-h-none overflow-hidden">
+    
+    <!-- Mobile Drag / Expand Handle -->
+    <div id="drawer-handle" class="md:hidden w-full pt-2.5 pb-1 flex flex-col items-center cursor-pointer shrink-0">
+      <div class="w-10 h-1.5 rounded-full bg-white/25 mb-1"></div>
+    </div>
+
+    <!-- Header of Weather Card -->
+    <div class="px-5 pt-2 md:pt-5 pb-3 border-b border-white/10 flex items-start justify-between shrink-0">
+      <div class="min-w-0 pr-2">
+        <div class="flex items-center gap-2">
+          <span class="inline-block w-2.5 h-2.5 rounded-full bg-orange-500 animate-ping"></span>
+          <h2 id="loc-name" class="text-lg sm:text-xl font-bold text-white truncate">Αθήνα</h2>
+        </div>
+        <p id="loc-subtitle" class="text-xs text-slate-400 truncate mt-0.5">Ελλάδα • 37.98°Β, 23.73°Α</p>
+      </div>
+      <div class="flex items-center gap-2 shrink-0">
+        <span id="loc-time" class="text-xs font-mono bg-white/10 px-2.5 py-1 rounded-lg text-sky-300">--:--</span>
+        <button id="mobile-toggle-btn" class="md:hidden w-8 h-8 rounded-xl bg-white/10 flex items-center justify-center text-slate-200">
+          <i id="mobile-chevron" class="fa-solid fa-chevron-down text-xs"></i>
+        </button>
+      </div>
+    </div>
+
+    <!-- Scrollable Weather Content -->
+    <div id="weather-content" class="p-5 overflow-y-auto custom-scroll space-y-5 flex-1">
+      
+      <!-- Loading Skeleton -->
+      <div id="weather-loading" class="hidden py-12 flex flex-col items-center justify-center text-center gap-3">
+        <div class="w-12 h-12 rounded-2xl bg-sky-500/20 border border-sky-400/30 flex items-center justify-center">
+          <i class="fa-solid fa-satellite-dish fa-spin text-sky-400 text-xl"></i>
+        </div>
+        <p class="text-sm text-slate-300 font-medium">Λήψη δορυφορικών δεδομένων καιρού...</p>
+      </div>
+
+      <!-- Actual Weather Data Body -->
+      <div id="weather-data-body" class="space-y-5">
+        
+        <!-- Main Temperature & Condition Hero -->
+        <div class="bg-gradient-to-br from-sky-500/15 via-blue-600/10 to-indigo-900/20 border border-sky-400/20 rounded-2xl p-4 flex items-center justify-between">
+          <div>
+            <div class="flex items-start">
+              <span id="w-temp" class="text-5xl font-extrabold tracking-tight text-white">--</span>
+              <span class="text-2xl font-semibold text-sky-400 mt-1">°C</span>
+            </div>
+            <p id="w-desc" class="text-sm font-medium text-sky-200 mt-1">Φόρτωση...</p>
+            <p class="text-xs text-slate-400 mt-0.5">Αίσθηση: <span id="w-feels" class="text-slate-200 font-semibold">--°C</span></p>
+          </div>
+          <div class="flex flex-col items-center">
+            <div id="w-icon-box" class="w-16 h-16 rounded-2xl bg-white/5 border border-white/10 flex items-center justify-center text-4xl shadow-inner">
+              ☀️
+            </div>
+            <span id="w-minmax" class="text-[11px] text-slate-300 mt-2 font-medium">Ε: --° / Μ: --°</span>
+          </div>
+        </div>
+
+        <!-- Atmospheric Metrics Grid (6 Cards) -->
+        <div class="grid grid-cols-3 gap-2.5">
+          <div class="bg-white/[0.04] border border-white/10 rounded-2xl p-3 flex flex-col justify-between">
+            <div class="flex items-center justify-between text-slate-400 text-[11px]">
+              <span>Υγρασία</span>
+              <i class="fa-solid fa-droplet text-sky-400"></i>
+            </div>
+            <div id="w-humidity" class="text-base font-bold text-white mt-1.5">--%</div>
+          </div>
+
+          <div class="bg-white/[0.04] border border-white/10 rounded-2xl p-3 flex flex-col justify-between">
+            <div class="flex items-center justify-between text-slate-400 text-[11px]">
+              <span>Άνεμος</span>
+              <i class="fa-solid fa-wind text-teal-400"></i>
+            </div>
+            <div class="mt-1.5">
+              <span id="w-wind" class="text-base font-bold text-white">--</span>
+              <span class="text-[10px] text-slate-400">km/h</span>
+              <div id="w-wind-dir" class="text-[10px] text-teal-300 font-medium">--</div>
+            </div>
+          </div>
+
+          <div class="bg-white/[0.04] border border-white/10 rounded-2xl p-3 flex flex-col justify-between">
+            <div class="flex items-center justify-between text-slate-400 text-[11px]">
+              <span>Πίεση</span>
+              <i class="fa-solid fa-gauge-high text-indigo-400"></i>
+            </div>
+            <div class="mt-1.5">
+              <span id="w-pressure" class="text-base font-bold text-white">--</span>
+              <span class="text-[10px] text-slate-400">hPa</span>
+            </div>
+          </div>
+
+          <div class="bg-white/[0.04] border border-white/10 rounded-2xl p-3 flex flex-col justify-between">
+            <div class="flex items-center justify-between text-slate-400 text-[11px]">
+              <span>Δείκτης UV</span>
+              <i class="fa-solid fa-sun text-amber-400"></i>
+            </div>
+            <div id="w-uv" class="text-base font-bold text-white mt-1.5">--</div>
+          </div>
+
+          <div class="bg-white/[0.04] border border-white/10 rounded-2xl p-3 flex flex-col justify-between">
+            <div class="flex items-center justify-between text-slate-400 text-[11px]">
+              <span>Νέφωση</span>
+              <i class="fa-solid fa-cloud text-slate-300"></i>
+            </div>
+            <div id="w-clouds" class="text-base font-bold text-white mt-1.5">--%</div>
+          </div>
+
+          <div class="bg-white/[0.04] border border-white/10 rounded-2xl p-3 flex flex-col justify-between">
+            <div class="flex items-center justify-between text-slate-400 text-[11px]">
+              <span>Υετός</span>
+              <i class="fa-solid fa-cloud-rain text-blue-400"></i>
+            </div>
+            <div class="mt-1.5">
+              <span id="w-precip" class="text-base font-bold text-white">--</span>
+              <span class="text-[10px] text-slate-400">mm</span>
+            </div>
+          </div>
+        </div>
+
+        <!-- Hourly Forecast (Next 24 Hours) -->
+        <div>
+          <div class="flex items-center justify-between mb-2.5">
+            <h3 class="text-xs font-semibold uppercase tracking-wider text-slate-400 flex items-center gap-1.5">
+              <i class="fa-regular fa-clock text-sky-400"></i> Ωριαία Πρόγνωση (24ωρο)
+            </h3>
+          </div>
+          <div id="hourly-strip" class="flex gap-2 overflow-x-auto custom-scroll pb-2">
+            <!-- Populated dynamically -->
+          </div>
+        </div>
+
+        <!-- 7-Day Daily Forecast -->
+        <div>
+          <div class="flex items-center justify-between mb-2.5">
+            <h3 class="text-xs font-semibold uppercase tracking-wider text-slate-400 flex items-center gap-1.5">
+              <i class="fa-regular fa-calendar-days text-sky-400"></i> Πρόγνωση 7 Ημερών
+            </h3>
+          </div>
+          <div id="daily-list" class="space-y-2">
+            <!-- Populated dynamically -->
+          </div>
+        </div>
+
+        <!-- Data Attribution -->
+        <div class="pt-2 border-t border-white/10 text-[10px] text-slate-500 flex items-center justify-between">
+          <span>Δεδομένα: Open-Meteo & Natural Earth</span>
+          <span id="coords-badge" class="font-mono text-slate-400">37.984, 23.728</span>
+        </div>
+
+      </div>
+    </div>
+  </aside>
+
+  <!-- Help Modal -->
+  <div id="help-modal" class="hidden fixed inset-0 z-50 bg-black/70 backdrop-blur-sm flex items-center justify-center p-4">
+    <div class="glass-panel rounded-3xl max-w-md w-full p-6 space-y-4 border border-white/15">
+      <div class="flex items-center justify-between">
+        <div class="flex items-center gap-2.5">
+          <div class="w-8 h-8 rounded-xl bg-sky-500/20 text-sky-400 flex items-center justify-center">
+            <i class="fa-solid fa-compass"></i>
+          </div>
+          <h3 class="text-base font-bold text-white">Οδηγίες Χρήσης</h3>
+        </div>
+        <button id="close-help" class="w-8 h-8 rounded-xl bg-white/5 hover:bg-white/10 text-slate-300 flex items-center justify-center">
+          <i class="fa-solid fa-xmark"></i>
+        </button>
+      </div>
+      <ul class="space-y-3 text-xs sm:text-sm text-slate-300 leading-relaxed">
+        <li class="flex items-start gap-2.5">
+          <i class="fa-solid fa-hand-pointer text-sky-400 mt-1"></i>
+          <span><strong>Περιστροφή & Zoom:</strong> Σύρετε με το ποντίκι ή το δάχτυλο για να περιστρέψετε τη Γη και χρησιμοποιήστε τη ροδέλα (ή pinch) για μεγέθυνση.</span>
+        </li>
+        <li class="flex items-start gap-2.5">
+          <i class="fa-solid fa-location-dot text-orange-400 mt-1"></i>
+          <span><strong>Κλικ οπουδήποτε:</strong> Πατήστε σε οποιοδήποτε σημείο της στεριάς ή των ωκεανών για να δείτε τον καιρό στις ακριβείς συντεταγμένες.</span>
+        </li>
+        <li class="flex items-start gap-2.5">
+          <i class="fa-solid fa-magnifying-glass text-emerald-400 mt-1"></i>
+          <span><strong>Αναζήτηση Χωριών & Πόλεων:</strong> Πληκτρολογήστε οποιαδήποτε πόλη ή μικρό χωριό στα Ελληνικά ή Αγγλικά για αυτόματη πτήση της κάμερας.</span>
+        </li>
+        <li class="flex items-start gap-2.5">
+          <i class="fa-solid fa-layer-group text-purple-400 mt-1"></i>
+          <span><strong>Επίπεδα Χάρτη:</strong> Ενεργοποιήστε ή απενεργοποιήστε τα σύνορα, τις χώρες, τις πόλεις, την περιστροφή και τον φωτισμό ημέρας/νύχτας.</span>
+        </li>
+      </ul>
+      <button id="close-help-btn" class="w-full py-2.5 rounded-xl bg-sky-500 hover:bg-sky-400 text-slate-950 font-semibold text-sm transition">
+        Κατάλαβα, πάμε!
+      </button>
+    </div>
+  </div>
+
+  <!-- Main Application Script -->
+  <script>
+    /**
+     * ============================================================================
+     * ΠΑΓΚΟΣΜΙΟΣ ΚΑΙΡΟΣ 3D — ΔΙΑΔΡΑΣΤΙΚΗ ΥΔΡΟΓΕΙΟΣ (Three.js + Open-Meteo API)
+     * ============================================================================
+     */
+
+    // --- 0. WORLD COUNTRIES DATABASE (GREEK NAMES & VISUAL CENTROIDS) ---
+    const WORLD_COUNTRIES = [
+      { name: "Ελλάδα", lat: 39.25, lon: 22.35, tier: 2 },
+      { name: "Κύπρος", lat: 35.05, lon: 33.20, tier: 3 },
+      { name: "Ιταλία", lat: 42.80, lon: 12.60, tier: 2 },
+      { name: "Ισπανία", lat: 40.20, lon: -3.70, tier: 1 },
+      { name: "Πορτογαλία", lat: 39.60, lon: -8.10, tier: 2 },
+      { name: "Γαλλία", lat: 46.60, lon: 2.40, tier: 1 },
+      { name: "Γερμανία", lat: 51.10, lon: 10.30, tier: 2 },
+      { name: "Ην. Βασίλειο", lat: 54.20, lon: -2.50, tier: 2 },
+      { name: "Ιρλανδία", lat: 53.30, lon: -7.80, tier: 3 },
+      { name: "Ολλανδία", lat: 52.30, lon: 5.50, tier: 3 },
+      { name: "Βέλγιο", lat: 50.60, lon: 4.60, tier: 3 },
+      { name: "Ελβετία", lat: 46.80, lon: 8.20, tier: 3 },
+      { name: "Αυστρία", lat: 47.60, lon: 14.10, tier: 3 },
+      { name: "Πολωνία", lat: 52.10, lon: 19.40, tier: 2 },
+      { name: "Τσεχία", lat: 49.80, lon: 15.40, tier: 3 },
+      { name: "Ουγγαρία", lat: 47.20, lon: 19.40, tier: 3 },
+      { name: "Ρουμανία", lat: 45.80, lon: 24.90, tier: 2 },
+      { name: "Βουλγαρία", lat: 42.70, lon: 25.30, tier: 3 },
+      { name: "Σερβία", lat: 44.10, lon: 20.80, tier: 3 },
+      { name: "Κροατία", lat: 45.20, lon: 15.60, tier: 3 },
+      { name: "Αλβανία", lat: 41.10, lon: 20.00, tier: 3 },
+      { name: "Βόρεια Μακεδονία", lat: 41.60, lon: 21.70, tier: 3 },
+      { name: "Ουκρανία", lat: 49.00, lon: 31.40, tier: 1 },
+      { name: "Λευκορωσία", lat: 53.50, lon: 27.90, tier: 2 },
+      { name: "Σουηδία", lat: 62.50, lon: 15.50, tier: 2 },
+      { name: "Νορβηγία", lat: 61.50, lon: 8.80, tier: 2 },
+      { name: "Φινλανδία", lat: 62.80, lon: 26.20, tier: 2 },
+      { name: "Δανία", lat: 56.00, lon: 9.50, tier: 3 },
+      { name: "Ισλανδία", lat: 64.90, lon: -18.60, tier: 2 },
+      { name: "Ρωσία", lat: 61.50, lon: 94.00, tier: 1 },
+      { name: "Τουρκία", lat: 39.00, lon: 35.20, tier: 1 },
+      { name: "Καζακστάν", lat: 48.20, lon: 67.20, tier: 1 },
+      { name: "Ουζμπεκιστάν", lat: 41.50, lon: 63.80, tier: 2 },
+      { name: "Μογγολία", lat: 46.80, lon: 103.50, tier: 1 },
+      { name: "Κίνα", lat: 35.50, lon: 103.50, tier: 1 },
+      { name: "Ιαπωνία", lat: 36.50, lon: 138.20, tier: 2 },
+      { name: "Νότια Κορέα", lat: 36.40, lon: 127.80, tier: 3 },
+      { name: "Βόρεια Κορέα", lat: 40.00, lon: 127.20, tier: 3 },
+      { name: "Ινδία", lat: 22.50, lon: 79.00, tier: 1 },
+      { name: "Πακιστάν", lat: 29.80, lon: 69.30, tier: 2 },
+      { name: "Αφγανιστάν", lat: 33.90, lon: 66.00, tier: 2 },
+      { name: "Ιράν", lat: 32.50, lon: 54.00, tier: 1 },
+      { name: "Ιράκ", lat: 33.00, lon: 43.70, tier: 2 },
+      { name: "Σαουδική Αραβία", lat: 24.00, lon: 44.50, tier: 1 },
+      { name: "ΗΑΕ", lat: 23.80, lon: 54.30, tier: 3 },
+      { name: "Ομάν", lat: 21.20, lon: 56.80, tier: 2 },
+      { name: "Υεμένη", lat: 15.60, lon: 47.60, tier: 2 },
+      { name: "Συρία", lat: 35.00, lon: 38.30, tier: 3 },
+      { name: "Ιορδανία", lat: 31.20, lon: 36.80, tier: 3 },
+      { name: "Ισραήλ", lat: 31.40, lon: 35.00, tier: 3 },
+      { name: "Ταϊλάνδη", lat: 15.50, lon: 101.20, tier: 2 },
+      { name: "Βιετνάμ", lat: 16.50, lon: 107.50, tier: 2 },
+      { name: "Μιανμάρ", lat: 21.50, lon: 96.20, tier: 2 },
+      { name: "Μαλαισία", lat: 3.80, lon: 102.20, tier: 3 },
+      { name: "Ινδονησία", lat: -2.20, lon: 117.50, tier: 1 },
+      { name: "Φιλιππίνες", lat: 12.50, lon: 122.50, tier: 2 },
+      { name: "Αυστραλία", lat: -25.00, lon: 134.00, tier: 1 },
+      { name: "Νέα Ζηλανδία", lat: -41.80, lon: 172.80, tier: 2 },
+      { name: "Παπούα Νέα Γουινέα", lat: -6.20, lon: 144.80, tier: 2 },
+      { name: "Αίγυπτος", lat: 26.80, lon: 29.80, tier: 1 },
+      { name: "Λιβύη", lat: 27.20, lon: 17.50, tier: 1 },
+      { name: "Τυνησία", lat: 34.20, lon: 9.60, tier: 2 },
+      { name: "Αλγερία", lat: 28.00, lon: 2.60, tier: 1 },
+      { name: "Μαρόκο", lat: 31.80, lon: -6.50, tier: 2 },
+      { name: "Μαυριτανία", lat: 20.20, lon: -10.50, tier: 2 },
+      { name: "Μάλι", lat: 17.50, lon: -3.50, tier: 2 },
+      { name: "Νίγηρας", lat: 17.60, lon: 9.20, tier: 2 },
+      { name: "Τσαντ", lat: 15.40, lon: 18.60, tier: 2 },
+      { name: "Σουδάν", lat: 15.80, lon: 30.20, tier: 1 },
+      { name: "Νότιο Σουδάν", lat: 7.50, lon: 30.00, tier: 2 },
+      { name: "Αιθιοπία", lat: 9.00, lon: 39.60, tier: 1 },
+      { name: "Σομαλία", lat: 5.50, lon: 46.20, tier: 2 },
+      { name: "Κένυα", lat: 0.40, lon: 37.80, tier: 2 },
+      { name: "Τανζανία", lat: -6.30, lon: 34.80, tier: 2 },
+      { name: "Νιγηρία", lat: 9.50, lon: 8.00, tier: 1 },
+      { name: "Γκάνα", lat: 7.90, lon: -1.20, tier: 3 },
+      { name: "Ακτή Ελεφαντοστού", lat: 7.60, lon: -5.50, tier: 3 },
+      { name: "Καμερούν", lat: 5.60, lon: 12.60, tier: 2 },
+      { name: "Λ.Δ. Κονγκό", lat: -2.80, lon: 23.60, tier: 1 },
+      { name: "Αγκόλα", lat: -12.30, lon: 17.50, tier: 2 },
+      { name: "Ζάμπια", lat: -13.50, lon: 27.80, tier: 2 },
+      { name: "Μοζαμβίκη", lat: -17.50, lon: 35.50, tier: 2 },
+      { name: "Μαδαγασκάρη", lat: -19.20, lon: 46.70, tier: 2 },
+      { name: "Ναμίμπια", lat: -22.20, lon: 17.20, tier: 2 },
+      { name: "Μποτσουάνα", lat: -22.20, lon: 23.80, tier: 2 },
+      { name: "Νότια Αφρική", lat: -29.50, lon: 24.50, tier: 1 },
+      { name: "Καναδάς", lat: 56.50, lon: -106.00, tier: 1 },
+      { name: "Η.Π.Α.", lat: 39.50, lon: -98.50, tier: 1 },
+      { name: "Αλάσκα (ΗΠΑ)", lat: 64.20, lon: -152.00, tier: 2 },
+      { name: "Γροιλανδία", lat: 72.00, lon: -42.00, tier: 1 },
+      { name: "Μεξικό", lat: 23.80, lon: -102.20, tier: 1 },
+      { name: "Κούβα", lat: 21.80, lon: -79.00, tier: 3 },
+      { name: "Κολομβία", lat: 4.00, lon: -73.20, tier: 2 },
+      { name: "Βενεζουέλα", lat: 7.20, lon: -65.50, tier: 2 },
+      { name: "Ισημερινός", lat: -1.40, lon: -78.40, tier: 3 },
+      { name: "Περού", lat: -9.80, lon: -75.20, tier: 1 },
+      { name: "Βραζιλία", lat: -10.50, lon: -52.50, tier: 1 },
+      { name: "Βολιβία", lat: -16.70, lon: -64.50, tier: 2 },
+      { name: "Παραγουάη", lat: -23.30, lon: -58.00, tier: 3 },
+      { name: "Ουρουγουάη", lat: -32.80, lon: -56.00, tier: 3 },
+      { name: "Χιλή", lat: -33.50, lon: -70.80, tier: 2 },
+      { name: "Αργεντινή", lat: -35.50, lon: -64.50, tier: 1 }
+    ];
+
+    // --- 1. MAJOR WORLD & GREEK CITIES DATABASE FOR 3D GLOBE LABELS ---
+    const WORLD_CITIES = [
+      { name: "Αθήνα", country: "Ελλάδα", lat: 37.9838, lon: 23.7275, tier: 1 },
+      { name: "Θεσσαλονίκη", country: "Ελλάδα", lat: 40.6401, lon: 22.9444, tier: 2 },
+      { name: "Πάτρα", country: "Ελλάδα", lat: 38.2466, lon: 21.7346, tier: 2 },
+      { name: "Ηράκλειο", country: "Ελλάδα", lat: 35.3387, lon: 25.1442, tier: 2 },
+      { name: "Λάρισα", country: "Ελλάδα", lat: 39.6390, lon: 22.4191, tier: 2 },
+      { name: "Καρδίτσα", country: "Ελλάδα", lat: 39.3640, lon: 21.9214, tier: 3 },
+      { name: "Μουζάκι", country: "Ελλάδα", lat: 39.4297, lon: 21.6636, tier: 3 },
+      { name: "Ιωάννινα", country: "Ελλάδα", lat: 39.6650, lon: 20.8537, tier: 2 },
+      { name: "Λευκωσία", country: "Κύπρος", lat: 35.1856, lon: 33.3823, tier: 1 },
+      { name: "Λονδίνο", country: "Ην. Βασίλειο", lat: 51.5074, lon: -0.1278, tier: 1 },
+      { name: "Παρίσι", country: "Γαλλία", lat: 48.8566, lon: 2.3522, tier: 1 },
+      { name: "Βερολίνο", country: "Γερμανία", lat: 52.5200, lon: 13.4050, tier: 1 },
+      { name: "Ρώμη", country: "Ιταλία", lat: 41.9028, lon: 12.4964, tier: 1 },
+      { name: "Μαδρίτη", country: "Ισπανία", lat: 40.4168, lon: -3.7038, tier: 1 },
+      { name: "Άμστερνταμ", country: "Ολλανδία", lat: 52.3676, lon: 4.9041, tier: 2 },
+      { name: "Βιέννη", country: "Αυστρία", lat: 48.2082, lon: 16.3738, tier: 2 },
+      { name: "Κωνσταντινούπολη", country: "Τουρκία", lat: 41.0082, lon: 28.9784, tier: 1 },
+      { name: "Μόσχα", country: "Ρωσία", lat: 55.7558, lon: 37.6173, tier: 1 },
+      { name: "Στοκχόλμη", country: "Σουηδία", lat: 59.3293, lon: 18.0686, tier: 2 },
+      { name: "Ρέικιαβικ", country: "Ισλανδία", lat: 64.1466, lon: -21.9426, tier: 1 },
+      { name: "Κάιρο", country: "Αίγυπτος", lat: 30.0444, lon: 31.2357, tier: 1 },
+      { name: "Ντουμπάι", country: "ΗΑΕ", lat: 25.2048, lon: 55.2708, tier: 1 },
+      { name: "Νέο Δελχί", country: "Ινδία", lat: 28.6139, lon: 77.2090, tier: 1 },
+      { name: "Πεκίνο", country: "Κίνα", lat: 39.9042, lon: 116.4074, tier: 1 },
+      { name: "Σαγκάη", country: "Κίνα", lat: 31.2304, lon: 121.4737, tier: 2 },
+      { name: "Τόκιο", country: "Ιαπωνία", lat: 35.6762, lon: 139.6503, tier: 1 },
+      { name: "Σεούλ", country: "Νότια Κορέα", lat: 37.5665, lon: 126.9780, tier: 1 },
+      { name: "Σιγκαπούρη", country: "Σιγκαπούρη", lat: 1.3521, lon: 103.8198, tier: 1 },
+      { name: "Σίδνεϊ", country: "Αυστραλία", lat: -33.8688, lon: 151.2093, tier: 1 },
+      { name: "Ώκλαντ", country: "Νέα Ζηλανδία", lat: -36.8485, lon: 174.7633, tier: 2 },
+      { name: "Νέα Υόρκη", country: "ΗΠΑ", lat: 40.7128, lon: -74.0060, tier: 1 },
+      { name: "Λος Άντζελες", country: "ΗΠΑ", lat: 34.0522, lon: -118.2437, tier: 1 },
+      { name: "Σικάγο", country: "ΗΠΑ", lat: 41.8781, lon: -87.6298, tier: 2 },
+      { name: "Τορόντο", country: "Καναδάς", lat: 43.6532, lon: -79.3832, tier: 1 },
+      { name: "Πόλη του Μεξικού", country: "Μεξικό", lat: 19.4326, lon: -99.1332, tier: 1 },
+      { name: "Ρίο ντε Τζανέιρο", country: "Βραζιλία", lat: -22.9068, lon: -43.1729, tier: 1 },
+      { name: "Μπουένος Άιρες", country: "Αργεντινή", lat: -34.6037, lon: -58.3816, tier: 1 },
+      { name: "Λίμα", country: "Περού", lat: -12.0464, lon: -77.0428, tier: 2 },
+      { name: "Γιοχάνεσμπουργκ", country: "Νότια Αφρική", lat: -26.2041, lon: 28.0473, tier: 1 },
+      { name: "Ναϊρόμπι", country: "Κένυα", lat: -1.2921, lon: 36.8219, tier: 1 }
+    ];
+
+    // --- 2. WMO WEATHER CODE TRANSLATIONS (GREEK) ---
+    const WMO_CODES = {
+      0:  { desc: "Αίθριος ουρανός", icon: "☀️", nightIcon: "🌙" },
+      1:  { desc: "Κυρίως αίθριος", icon: "🌤️", nightIcon: "🌙" },
+      2:  { desc: "Μερικώς νεφελώδης", icon: "⛅", nightIcon: "☁️" },
+      3:  { desc: "Συννεφιά", icon: "☁️", nightIcon: "☁️" },
+      45: { desc: "Ομίχλη", icon: "🌫️", nightIcon: "🌫️" },
+      48: { desc: "Παγωμένη ομίχλη", icon: "🌫️", nightIcon: "🌫️" },
+      51: { desc: "Ασθενές ψιλόβροχο", icon: "🌦️", nightIcon: "🌧️" },
+      53: { desc: "Μέτριο ψιλόβροχο", icon: "🌦️", nightIcon: "🌧️" },
+      55: { desc: "Πυκνό ψιλόβροχο", icon: "🌧️", nightIcon: "🌧️" },
+      56: { desc: "Παγωμένο ψιλόβροχο", icon: "🌧️", nightIcon: "🌧️" },
+      57: { desc: "Έντονο παγωμένο ψιλόβροχο", icon: "🌧️", nightIcon: "🌧️" },
+      61: { desc: "Ασθενής βροχή", icon: "🌦️", nightIcon: "🌧️" },
+      63: { desc: "Μέτρια βροχή", icon: "🌧️", nightIcon: "🌧️" },
+      65: { desc: "Ισχυρή βροχή", icon: "⛈️", nightIcon: "⛈️" },
+      66: { desc: "Παγωμένη βροχή", icon: "🌨️", nightIcon: "🌨️" },
+      67: { desc: "Ισχυρή παγωμένη βροχή", icon: "🌨️", nightIcon: "🌨️" },
+      71: { desc: "Ασθενής χιονόπτωση", icon: "🌨️", nightIcon: "🌨️" },
+      73: { desc: "Μέτρια χιονόπτωση", icon: "❄️", nightIcon: "❄️" },
+      75: { desc: "Πυκνή χιονόπτωση", icon: "❄️", nightIcon: "❄️" },
+      77: { desc: "Χιονοχάλαζο", icon: "🌨️", nightIcon: "🌨️" },
+      80: { desc: "Ασθενείς μπόρες", icon: "🌦️", nightIcon: "🌧️" },
+      81: { desc: "Μέτριες μπόρες", icon: "🌧️", nightIcon: "🌧️" },
+      82: { desc: "Ραγδαίες μπόρες", icon: "⛈️", nightIcon: "⛈️" },
+      85: { desc: "Ασθενείς χιονομπόρες", icon: "🌨️", nightIcon: "🌨️" },
+      86: { desc: "Ισχυρές χιονομπόρες", icon: "❄️", nightIcon: "❄️" },
+      95: { desc: "Καταιγίδα", icon: "⛈️", nightIcon: "⛈️" },
+      96: { desc: "Καταιγίδα με χαλάζι", icon: "⛈️", nightIcon: "⛈️" },
+      99: { desc: "Ισχυρή χαλαζόπτωση", icon: "⛈️", nightIcon: "⛈️" }
+    };
+
+    function getWeatherInfo(code, isDay = 1) {
+      const item = WMO_CODES[code] || { desc: "Μεταβλητός καιρός", icon: "🌤️", nightIcon: "🌙" };
+      return {
+        desc: item.desc,
+        icon: isDay ? item.icon : (item.nightIcon || item.icon)
+      };
+    }
+
+    function getWindDirectionGreek(deg) {
+      const dirs = ["Β", "ΒΒΑ", "ΒΑ", "ΑΒΑ", "Α", "ΑΝΑ", "ΝΑ", "ΝΝΑ", "Ν", "ΝΝΔ", "ΝΔ", "ΔΝΔ", "Δ", "ΔΒΔ", "ΒΔ", "ΒΒΔ"];
+      const idx = Math.round(((deg %= 360) < 0 ? deg + 360 : deg) / 22.5) % 16;
+      return `${dirs[idx]} (${Math.round(deg)}°)`;
+    }
+
+    // --- 3. APPLICATION STATE ---
+    const state = {
+      showBorders: true,
+      showCountries: true,
+      showLabels: true,
+      autoRotate: true,
+      fullLightMode: true,
+      selectedLocation: {
+        name: "Αθήνα",
+        country: "Ελλάδα",
+        lat: 37.9838,
+        lon: 23.7275
+      },
+      cameraFlyAnimation: null,
+      pointerDownPos: { x: 0, y: 0 }
+    };
+
+    // --- 4. THREE.JS 3D GLOBE SETUP ---
+    const GLOBE_RADIUS = 5;
+    let scene, camera, renderer, controls;
+    let earthGroup, earthMesh, cloudsMesh, bordersGroup, pinGroup, pinRingMesh;
+    let ambientLight, sunLight;
+    const countryLabelElements = [];
+    const labelElements = [];
+    let selectedPinLabelEl = null;
+
+    function latLonToVector3(lat, lon, radius = GLOBE_RADIUS) {
+      const phi = (90 - lat) * (Math.PI / 180);
+      const theta = (lon + 180) * (Math.PI / 180);
+      const x = -radius * Math.sin(phi) * Math.cos(theta);
+      const z = radius * Math.sin(phi) * Math.sin(theta);
+      const y = radius * Math.cos(phi);
+      return new THREE.Vector3(x, y, z);
+    }
+
+    function vector3ToLatLon(vec) {
+      const normalized = vec.clone().normalize();
+      const lat = 90 - (Math.acos(Math.max(-1, Math.min(1, normalized.y))) * 180) / Math.PI;
+      let lon = (Math.atan2(normalized.z, -normalized.x) * 180) / Math.PI - 180;
+      if (lon < -180) lon += 360;
+      if (lon > 180) lon -= 360;
+      return {
+        lat: parseFloat(lat.toFixed(4)),
+        lon: parseFloat(lon.toFixed(4))
+      };
+    }
+
+    function initGlobe() {
+      const container = document.getElementById("globe-container");
+
+      // Scene
+      scene = new THREE.Scene();
+
+      // Camera
+      camera = new THREE.PerspectiveCamera(45, window.innerWidth / window.innerHeight, 0.1, 1000);
+      camera.position.set(0, 4.5, 14.5);
+
+      // Renderer
+      renderer = new THREE.WebGLRenderer({ antialias: true, alpha: true, powerPreference: "high-performance" });
+      renderer.setSize(window.innerWidth, window.innerHeight);
+      renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+      renderer.toneMapping = THREE.ACESFilmicToneMapping;
+      renderer.toneMappingExposure = 1.15;
+      container.appendChild(renderer.domElement);
+
+      // OrbitControls
+      controls = new THREE.OrbitControls(camera, renderer.domElement);
+      controls.enableDamping = true;
+      controls.dampingFactor = 0.06;
+      controls.rotateSpeed = 0.65;
+      controls.zoomSpeed = 0.85;
+      controls.enablePan = false;
+      controls.minDistance = 6.2;
+      controls.maxDistance = 24;
+      controls.autoRotate = state.autoRotate;
+      controls.autoRotateSpeed = 0.45;
+
+      controls.addEventListener("start", () => {
+        state.cameraFlyAnimation = null;
+      });
+
+      // Lighting
+      ambientLight = new THREE.AmbientLight(0xffffff, 1.35);
+      scene.add(ambientLight);
+
+      sunLight = new THREE.DirectionalLight(0xfff7ed, 0.45);
+      sunLight.position.set(15, 8, 12);
+      scene.add(sunLight);
+
+      // Starfield Background
+      createStarfield();
+
+      // Earth Main Group
+      earthGroup = new THREE.Group();
+      scene.add(earthGroup);
+
+      // Texture Loader with Fallback Procedural Texture
+      const textureLoader = new THREE.TextureLoader();
+      textureLoader.setCrossOrigin("anonymous");
+
+      const earthMaterial = new THREE.MeshPhongMaterial({
+        color: 0xffffff,
+        specular: new THREE.Color(0x223344),
+        shininess: 14
+      });
+
+      textureLoader.load(
+        "https://unpkg.com/three-globe/example/img/earth-blue-marble.jpg",
+        (tex) => {
+          earthMaterial.map = tex;
+          earthMaterial.needsUpdate = true;
+        },
+        undefined,
+        () => {
+          earthMaterial.map = createFallbackEarthTexture();
+          earthMaterial.needsUpdate = true;
+        }
+      );
+
+      textureLoader.load(
+        "https://unpkg.com/three-globe/example/img/earth-topology.png",
+        (bump) => {
+          earthMaterial.bumpMap = bump;
+          earthMaterial.bumpScale = 0.06;
+          earthMaterial.needsUpdate = true;
+        }
+      );
+
+      const earthGeo = new THREE.SphereGeometry(GLOBE_RADIUS, 72, 72);
+      earthMesh = new THREE.Mesh(earthGeo, earthMaterial);
+      earthGroup.add(earthMesh);
+
+      // Cloud Layer
+      const cloudGeo = new THREE.SphereGeometry(GLOBE_RADIUS + 0.045, 64, 64);
+      const cloudMat = new THREE.MeshPhongMaterial({
+        transparent: true,
+        opacity: 0.28,
+        depthWrite: false
+      });
+      textureLoader.load(
+        "https://unpkg.com/three-globe/example/img/earth-clouds.png",
+        (cloudTex) => {
+          cloudMat.map = cloudTex;
+          cloudMat.needsUpdate = true;
+        }
+      );
+      cloudsMesh = new THREE.Mesh(cloudGeo, cloudMat);
+      earthGroup.add(cloudsMesh);
+
+      // Atmospheric Glow Shader
+      createAtmosphereGlow();
+
+      // Country Borders Group
+      bordersGroup = new THREE.Group();
+      earthGroup.add(bordersGroup);
+      loadCountryBorders();
+
+      // Active Pin Marker & Projected HTML Labels
+      createPinMarker();
+      createCountryLabels();
+      createCityLabels();
+
+      // Center on Athens at startup
+      placePinAt(state.selectedLocation.lat, state.selectedLocation.lon, state.selectedLocation.name, state.selectedLocation.country);
+      flyToCoordinates(state.selectedLocation.lat, state.selectedLocation.lon, 11.8, false);
+
+      window.addEventListener("resize", onWindowResize);
+      setupGlobeClickInteraction(renderer.domElement);
+    }
+
+    function createFallbackEarthTexture() {
+      const canvas = document.createElement("canvas");
+      canvas.width = 1024;
+      canvas.height = 512;
+      const ctx = canvas.getContext("2d");
+      const grad = ctx.createLinearGradient(0, 0, 0, 512);
+      grad.addColorStop(0, "#0c4a6e");
+      grad.addColorStop(0.5, "#0369a1");
+      grad.addColorStop(1, "#0c4a6e");
+      ctx.fillStyle = grad;
+      ctx.fillRect(0, 0, 1024, 512);
+      return new THREE.CanvasTexture(canvas);
+    }
+
+    function createStarfield() {
+      const starGeo = new THREE.BufferGeometry();
+      const starCount = 3200;
+      const positions = new Float32Array(starCount * 3);
+      const colors = new Float32Array(starCount * 3);
+
+      for (let i = 0; i < starCount; i++) {
+        const r = 70 + Math.random() * 140;
+        const theta = 2 * Math.PI * Math.random();
+        const phi = Math.acos(2 * Math.random() - 1);
+
+        positions[i * 3] = r * Math.sin(phi) * Math.cos(theta);
+        positions[i * 3 + 1] = r * Math.sin(phi) * Math.sin(theta);
+        positions[i * 3 + 2] = r * Math.cos(phi);
+
+        const tint = 0.75 + Math.random() * 0.25;
+        colors[i * 3] = tint * (0.85 + Math.random() * 0.15);
+        colors[i * 3 + 1] = tint * (0.9 + Math.random() * 0.1);
+        colors[i * 3 + 2] = 1.0;
+      }
+
+      starGeo.setAttribute("position", new THREE.BufferAttribute(positions, 3));
+      starGeo.setAttribute("color", new THREE.BufferAttribute(colors, 3));
+
+      const starMat = new THREE.PointsMaterial({
+        size: 0.35,
+        vertexColors: true,
+        transparent: true,
+        opacity: 0.85
+      });
+
+      const stars = new THREE.Points(starGeo, starMat);
+      scene.add(stars);
+    }
+
+    function createAtmosphereGlow() {
+      const vertexShader = `
+        varying vec3 vNormal;
+        void main() {
+          vNormal = normalize(normalMatrix * normal);
+          gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
+        }
+      `;
+      const fragmentShader = `
+        varying vec3 vNormal;
+        void main() {
+          float intensity = pow(0.66 - dot(vNormal, vec3(0.0, 0.0, 1.0)), 3.2);
+          gl_FragColor = vec4(0.22, 0.68, 1.0, 1.0) * intensity * 1.15;
+        }
+      `;
+
+      const atmoGeo = new THREE.SphereGeometry(GLOBE_RADIUS * 1.12, 64, 64);
+      const atmoMat = new THREE.ShaderMaterial({
+        vertexShader,
+        fragmentShader,
+        blending: THREE.AdditiveBlending,
+        side: THREE.BackSide,
+        transparent: true,
+        depthWrite: false
+      });
+
+      const atmosphere = new THREE.Mesh(atmoGeo, atmoMat);
+      scene.add(atmosphere);
+    }
+
+    // --- 5. COUNTRY BORDERS FROM TOPOJSON ---
+    async function loadCountryBorders() {
+      try {
+        const response = await fetch("https://cdn.jsdelivr.net/npm/world-atlas@2/countries-110m.json");
+        const topology = await response.json();
+        const geojson = topojson.feature(topology, topology.objects.countries);
+
+        const borderMaterial = new THREE.LineBasicMaterial({
+          color: 0x7dd3fc,
+          transparent: true,
+          opacity: 0.42
+        });
+
+        const borderRadius = GLOBE_RADIUS + 0.015;
+
+        geojson.features.forEach((feature) => {
+          const geom = feature.geometry;
+          if (!geom) return;
+
+          const drawRing = (ring) => {
+            const points = [];
+            for (let i = 0; i < ring.length; i++) {
+              const [lon, lat] = ring[i];
+              points.push(latLonToVector3(lat, lon, borderRadius));
+            }
+            const lineGeo = new THREE.BufferGeometry().setFromPoints(points);
+            const line = new THREE.Line(lineGeo, borderMaterial);
+            bordersGroup.add(line);
+          };
+
+          if (geom.type === "Polygon") {
+            geom.coordinates.forEach(drawRing);
+          } else if (geom.type === "MultiPolygon") {
+            geom.coordinates.forEach((polygon) => polygon.forEach(drawRing));
+          }
+        });
+      } catch (err) {
+        console.warn("Δεν ήταν δυνατή η φόρτωση των συνόρων:", err);
+      }
+    }
+
+    // --- 6. 3D PIN MARKER & FLOATING LABELS ---
+    function createPinMarker() {
+      pinGroup = new THREE.Group();
+
+      const dotGeo = new THREE.SphereGeometry(0.075, 16, 16);
+      const dotMat = new THREE.MeshBasicMaterial({ color: 0xf97316 });
+      const dotMesh = new THREE.Mesh(dotGeo, dotMat);
+      pinGroup.add(dotMesh);
+
+      const spikeGeo = new THREE.CylinderGeometry(0.012, 0.004, 0.42, 8);
+      spikeGeo.translate(0, 0.21, 0);
+      spikeGeo.rotateX(Math.PI / 2);
+      const spikeMat = new THREE.MeshBasicMaterial({ color: 0xfdba74, transparent: true, opacity: 0.85 });
+      const spikeMesh = new THREE.Mesh(spikeGeo, spikeMat);
+      pinGroup.add(spikeMesh);
+
+      const ringGeo = new THREE.RingGeometry(0.09, 0.14, 32);
+      const ringMat = new THREE.MeshBasicMaterial({
+        color: 0xf97316,
+        side: THREE.DoubleSide,
+        transparent: true,
+        opacity: 0.85
+      });
+      pinRingMesh = new THREE.Mesh(ringGeo, ringMat);
+      pinGroup.add(pinRingMesh);
+
+      earthGroup.add(pinGroup);
+    }
+
+    function placePinAt(lat, lon, name, country = "") {
+      const pos = latLonToVector3(lat, lon, GLOBE_RADIUS + 0.02);
+      pinGroup.position.copy(pos);
+      pinGroup.lookAt(pos.clone().multiplyScalar(2));
+
+      state.selectedLocation = { name, country, lat, lon };
+
+      if (!selectedPinLabelEl) {
+        selectedPinLabelEl = document.createElement("div");
+        selectedPinLabelEl.className = "city-label selected-pin-label";
+        document.getElementById("labels-layer").appendChild(selectedPinLabelEl);
+      }
+      selectedPinLabelEl.innerHTML = `<span class="dot"></span><span>${escapeHtml(name)}</span>`;
+      selectedPinLabelEl.dataset.lat = lat;
+      selectedPinLabelEl.dataset.lon = lon;
+    }
+
+    function createCountryLabels() {
+      const layer = document.getElementById("labels-layer");
+      WORLD_COUNTRIES.forEach((country) => {
+        const el = document.createElement("div");
+        el.className = `country-label tier-${country.tier}`;
+        el.textContent = country.name;
+        el.title = `Κλικ για καιρό: ${country.name}`;
+        el.addEventListener("click", (e) => {
+          e.stopPropagation();
+          selectLocationAndFetch(country.lat, country.lon, country.name, "Χώρα", true);
+        });
+        layer.appendChild(el);
+        countryLabelElements.push({
+          el,
+          country,
+          pos3D: latLonToVector3(country.lat, country.lon, GLOBE_RADIUS + 0.025)
+        });
+      });
+    }
+
+    function createCityLabels() {
+      const layer = document.getElementById("labels-layer");
+      WORLD_CITIES.forEach((city) => {
+        const el = document.createElement("div");
+        el.className = "city-label";
+        el.innerHTML = `<span class="dot"></span><span>${city.name}</span>`;
+        el.addEventListener("click", (e) => {
+          e.stopPropagation();
+          selectLocationAndFetch(city.lat, city.lon, city.name, city.country, true);
+        });
+        layer.appendChild(el);
+        labelElements.push({
+          el,
+          city,
+          pos3D: latLonToVector3(city.lat, city.lon, GLOBE_RADIUS + 0.03)
+        });
+      });
+    }
+
+    function updateProjectedLabels() {
+      const camPos = camera.position;
+      const camDist = camPos.length();
+      const tempV = new THREE.Vector3();
+
+      // Selected pin label
+      if (selectedPinLabelEl) {
+        const lat = parseFloat(selectedPinLabelEl.dataset.lat);
+        const lon = parseFloat(selectedPinLabelEl.dataset.lon);
+        const pinPos = latLonToVector3(lat, lon, GLOBE_RADIUS + 0.06);
+        const normal = pinPos.clone().normalize();
+        const toCam = camPos.clone().sub(pinPos).normalize();
+        const dot = normal.dot(toCam);
+
+        if (dot > 0.12) {
+          tempV.copy(pinPos).project(camera);
+          const x = (tempV.x * 0.5 + 0.5) * window.innerWidth;
+          const y = (-tempV.y * 0.5 + 0.5) * window.innerHeight;
+          selectedPinLabelEl.style.left = `${x}px`;
+          selectedPinLabelEl.style.top = `${y}px`;
+          selectedPinLabelEl.style.opacity = "1";
+          selectedPinLabelEl.style.pointerEvents = "auto";
+        } else {
+          selectedPinLabelEl.style.opacity = "0";
+          selectedPinLabelEl.style.pointerEvents = "none";
+        }
+      }
+
+      // Country labels with LOD zoom filtering & occlusion culling
+      countryLabelElements.forEach(({ el, country, pos3D }) => {
+        if (!state.showCountries) {
+          el.style.opacity = "0";
+          el.style.pointerEvents = "none";
+          return;
+        }
+
+        if (country.tier === 3 && camDist > 10.6) {
+          el.style.opacity = "0";
+          el.style.pointerEvents = "none";
+          return;
+        }
+        if (country.tier === 2 && camDist > 14.2) {
+          el.style.opacity = "0";
+          el.style.pointerEvents = "none";
+          return;
+        }
+
+        if (
+          state.selectedLocation.name === country.name &&
+          Math.abs(country.lat - state.selectedLocation.lat) < 0.2
+        ) {
+          el.style.opacity = "0";
+          el.style.pointerEvents = "none";
+          return;
+        }
+
+        const normal = pos3D.clone().normalize();
+        const toCam = camPos.clone().sub(pos3D).normalize();
+        const dot = normal.dot(toCam);
+
+        if (dot > 0.25) {
+          tempV.copy(pos3D).project(camera);
+          const x = (tempV.x * 0.5 + 0.5) * window.innerWidth;
+          const y = (-tempV.y * 0.5 + 0.5) * window.innerHeight;
+          el.style.left = `${x}px`;
+          el.style.top = `${y}px`;
+          el.style.opacity = Math.min(0.95, (dot - 0.25) * 3.2).toFixed(2);
+          el.style.pointerEvents = "auto";
+        } else {
+          el.style.opacity = "0";
+          el.style.pointerEvents = "none";
+        }
+      });
+
+      // City labels with LOD & occlusion culling
+      labelElements.forEach(({ el, city, pos3D }) => {
+        if (!state.showLabels) {
+          el.style.opacity = "0";
+          el.style.pointerEvents = "none";
+          return;
+        }
+
+        if (city.tier === 3 && camDist > 10.5) {
+          el.style.opacity = "0";
+          el.style.pointerEvents = "none";
+          return;
+        }
+        if (city.tier === 2 && camDist > 13.8) {
+          el.style.opacity = "0";
+          el.style.pointerEvents = "none";
+          return;
+        }
+
+        if (Math.abs(city.lat - state.selectedLocation.lat) < 0.05 && Math.abs(city.lon - state.selectedLocation.lon) < 0.05) {
+          el.style.opacity = "0";
+          el.style.pointerEvents = "none";
+          return;
+        }
+
+        const normal = pos3D.clone().normalize();
+        const toCam = camPos.clone().sub(pos3D).normalize();
+        const dot = normal.dot(toCam);
+
+        if (dot > 0.22) {
+          tempV.copy(pos3D).project(camera);
+          const x = (tempV.x * 0.5 + 0.5) * window.innerWidth;
+          const y = (-tempV.y * 0.5 + 0.5) * window.innerHeight;
+          el.style.left = `${x}px`;
+          el.style.top = `${y}px`;
+          el.style.opacity = Math.min(1, (dot - 0.22) * 3.5).toFixed(2);
+          el.style.pointerEvents = "auto";
+        } else {
+          el.style.opacity = "0";
+          el.style.pointerEvents = "none";
+        }
+      });
+    }
+
+    // --- 7. CAMERA FLY-TO ANIMATION ---
+    function flyToCoordinates(lat, lon, targetDistance = 10.5, animate = true) {
+      const targetDir = latLonToVector3(lat, lon, 1).normalize();
+      const targetPos = targetDir.multiplyScalar(targetDistance);
+
+      if (!animate) {
+        camera.position.copy(targetPos);
+        controls.update();
+        return;
+      }
+
+      const wasRotating = state.autoRotate;
+      controls.autoRotate = false;
+
+      state.cameraFlyAnimation = {
+        startPos: camera.position.clone(),
+        endPos: targetPos,
+        progress: 0,
+        duration: 1.15,
+        restoreRotate: wasRotating
+      };
+    }
+
+    // --- 8. RAYCAST CLICK ANYWHERE ON GLOBE ---
+    function setupGlobeClickInteraction(domElement) {
+      const raycaster = new THREE.Raycaster();
+      const mouse = new THREE.Vector2();
+
+      domElement.addEventListener("pointerdown", (e) => {
+        state.pointerDownPos = { x: e.clientX, y: e.clientY };
+      });
+
+      domElement.addEventListener("pointerup", (e) => {
+        const dx = e.clientX - state.pointerDownPos.x;
+        const dy = e.clientY - state.pointerDownPos.y;
+        const moveDist = Math.sqrt(dx * dx + dy * dy);
+
+        if (moveDist > 5) return;
+
+        mouse.x = (e.clientX / window.innerWidth) * 2 - 1;
+        mouse.y = -(e.clientY / window.innerHeight) * 2 + 1;
+
+        raycaster.setFromCamera(mouse, camera);
+        const intersects = raycaster.intersectObject(earthMesh);
+
+        if (intersects.length > 0) {
+          const hitPoint = intersects[0].point;
+          const { lat, lon } = vector3ToLatLon(hitPoint);
+          handleGlobePointClick(lat, lon);
+        }
+      });
+    }
+
+    async function handleGlobePointClick(lat, lon) {
+      const formattedCoords = `${Math.abs(lat).toFixed(2)}°${lat >= 0 ? 'Β' : 'Ν'}, ${Math.abs(lon).toFixed(2)}°${lon >= 0 ? 'Α' : 'Δ'}`;
+      
+      let matchedCity = null;
+      for (const c of WORLD_CITIES) {
+        const dLat = c.lat - lat;
+        const dLon = c.lon - lon;
+        if (Math.sqrt(dLat * dLat + dLon * dLon) < 0.65) {
+          matchedCity = c;
+          break;
+        }
+      }
+
+      if (matchedCity) {
+        selectLocationAndFetch(matchedCity.lat, matchedCity.lon, matchedCity.name, matchedCity.country, false);
+        return;
+      }
+
+      placePinAt(lat, lon, `Σημείο (${formattedCoords})`, "Επιλογή στον Χάρτη");
+      expandMobileDrawer();
+      fetchWeatherForLocation(lat, lon, `Σημείο (${formattedCoords})`, "Επιλογή στον Χάρτη");
+
+      try {
+        const res = await fetch(`https://nominatim.openstreetmap.org/reverse?format=jsonv2&lat=${lat}&lon=${lon}&accept-language=el`);
+        if (res.ok) {
+          const data = await res.json();
+          if (data && data.address) {
+            const addr = data.address;
+            const placeName = addr.city || addr.town || addr.village || addr.municipality || addr.county || addr.state || data.name;
+            const countryName = addr.country || "";
+            if (placeName) {
+              placePinAt(lat, lon, placeName, countryName);
+              document.getElementById("loc-name").textContent = placeName;
+              document.getElementById("loc-subtitle").textContent = `${countryName ? countryName + ' • ' : ''}${formattedCoords}`;
+            }
+          } else if (data && data.error) {
+            placePinAt(lat, lon, "Ωκεανός / Θάλασσα", "Ανοιχτή Θάλασσα");
+            document.getElementById("loc-name").textContent = "Ωκεανός / Θάλασσα";
+            document.getElementById("loc-subtitle").textContent = formattedCoords;
+          }
+        }
+      } catch (e) {
+        // Fallback silently to coordinates
+      }
+    }
+
+    // --- 9. OPEN-METEO GEOCODING SEARCH ---
+    let searchDebounceTimer = null;
+
+    function setupSearch() {
+      const input = document.getElementById("search-input");
+      const clearBtn = document.getElementById("search-clear");
+      const resultsBox = document.getElementById("search-results");
+      const spinner = document.getElementById("search-spinner");
+
+      input.addEventListener("input", () => {
+        const query = input.value.trim();
+        clearBtn.classList.toggle("hidden", query.length === 0);
+
+        clearTimeout(searchDebounceTimer);
+        if (query.length < 2) {
+          resultsBox.classList.add("hidden");
+          resultsBox.innerHTML = "";
+          return;
+        }
+
+        spinner.classList.remove("hidden");
+        searchDebounceTimer = setTimeout(async () => {
+          try {
+            const url = `https://geocoding-api.open-meteo.com/v1/search?name=${encodeURIComponent(query)}&count=8&language=el&format=json`;
+            const res = await fetch(url);
+            const data = await res.json();
+            spinner.classList.add("hidden");
+
+            if (!data.results || data.results.length === 0) {
+              resultsBox.innerHTML = `
+                <div class="p-4 text-center text-xs text-slate-400">
+                  Δεν βρέθηκαν αποτελέσματα για «${escapeHtml(query)}». Δοκιμάστε άλλο όνομα.
+                </div>
+              `;
+              resultsBox.classList.remove("hidden");
+              return;
+            }
+
+            resultsBox.innerHTML = data.results.map((item) => {
+              const admin = [item.admin1, item.country].filter(Boolean).join(", ");
+              const coords = `${item.latitude.toFixed(2)}°, ${item.longitude.toFixed(2)}°`;
+              return `
+                <button 
+                  class="search-item w-full text-left px-4 py-3 hover:bg-sky-500/15 transition flex items-center justify-between gap-3"
+                  data-lat="${item.latitude}"
+                  data-lon="${item.longitude}"
+                  data-name="${escapeHtml(item.name)}"
+                  data-country="${escapeHtml(admin)}"
+                >
+                  <div class="min-w-0">
+                    <div class="text-sm font-semibold text-white truncate">${escapeHtml(item.name)}</div>
+                    <div class="text-xs text-slate-400 truncate">${escapeHtml(admin || "Παγκόσμια τοποθεσία")}</div>
+                  </div>
+                  <div class="text-[11px] font-mono text-sky-400 shrink-0 bg-sky-500/10 px-2 py-0.5 rounded-md">
+                    ${coords}
+                  </div>
+                </button>
+              `;
+            }).join("");
+
+            resultsBox.classList.remove("hidden");
+
+            resultsBox.querySelectorAll(".search-item").forEach((btn) => {
+              btn.addEventListener("click", () => {
+                const lat = parseFloat(btn.dataset.lat);
+                const lon = parseFloat(btn.dataset.lon);
+                const name = btn.dataset.name;
+                const country = btn.dataset.country;
+
+                resultsBox.classList.add("hidden");
+                input.value = name;
+                selectLocationAndFetch(lat, lon, name, country, true);
+              });
+            });
+          } catch (err) {
+            spinner.classList.add("hidden");
+            resultsBox.innerHTML = `<div class="p-3 text-xs text-rose-400 text-center">Σφάλμα σύνδεσης στην αναζήτηση.</div>`;
+            resultsBox.classList.remove("hidden");
+          }
+        }, 320);
+      });
+
+      clearBtn.addEventListener("click", () => {
+        input.value = "";
+        clearBtn.classList.add("hidden");
+        resultsBox.classList.add("hidden");
+        input.focus();
+      });
+
+      document.addEventListener("click", (e) => {
+        if (!e.target.closest("#search-input") && !e.target.closest("#search-results")) {
+          resultsBox.classList.add("hidden");
+        }
+      });
+    }
+
+    function selectLocationAndFetch(lat, lon, name, country, flyCamera = true) {
+      placePinAt(lat, lon, name, country);
+      if (flyCamera) {
+        flyToCoordinates(lat, lon, 9.6, true);
+      }
+      expandMobileDrawer();
+      fetchWeatherForLocation(lat, lon, name, country);
+    }
+
+    // --- 10. OPEN-METEO WEATHER DATA FETCH & RENDER ---
+    async function fetchWeatherForLocation(lat, lon, name, country) {
+      const loadingEl = document.getElementById("weather-loading");
+      const bodyEl = document.getElementById("weather-data-body");
+
+      const formattedCoords = `${Math.abs(lat).toFixed(2)}°${lat >= 0 ? 'Β' : 'Ν'}, ${Math.abs(lon).toFixed(2)}°${lon >= 0 ? 'Α' : 'Δ'}`;
+      document.getElementById("loc-name").textContent = name;
+      document.getElementById("loc-subtitle").textContent = `${country ? country + ' • ' : ''}${formattedCoords}`;
+      document.getElementById("coords-badge").textContent = `${lat.toFixed(3)}, ${lon.toFixed(3)}`;
+
+      loadingEl.classList.remove("hidden");
+      bodyEl.classList.add("opacity-40");
+
+      try {
+        const params = new URLSearchParams({
+          latitude: lat,
+          longitude: lon,
+          current: "temperature_2m,relative_humidity_2m,apparent_temperature,is_day,precipitation,weather_code,cloud_cover,surface_pressure,wind_speed_10m,wind_direction_10m",
+          hourly: "temperature_2m,weather_code,precipitation_probability,is_day",
+          daily: "weather_code,temperature_2m_max,temperature_2m_min,uv_index_max,precipitation_probability_max",
+          timezone: "auto",
+          forecast_days: 7
+        });
+
+        const res = await fetch(`https://api.open-meteo.com/v1/forecast?${params.toString()}`);
+        if (!res.ok) throw new Error("Αποτυχία λήψης δεδομένων καιρού");
+        const data = await res.json();
+
+        renderWeatherDashboard(data);
+      } catch (err) {
+        showToast("Αδυναμία φόρτωσης καιρού. Ελέγξτε τη σύνδεσή σας.");
+      } finally {
+        loadingEl.classList.add("hidden");
+        bodyEl.classList.remove("opacity-40");
+      }
+    }
+
+    function renderWeatherDashboard(data) {
+      const cur = data.current;
+      const daily = data.daily;
+      const hourly = data.hourly;
+
+      if (cur.time) {
+        const timePart = cur.time.split("T")[1] || "--:--";
+        document.getElementById("loc-time").textContent = `${timePart} τοπική`;
+      }
+
+      const info = getWeatherInfo(cur.weather_code, cur.is_day);
+      document.getElementById("w-temp").textContent = Math.round(cur.temperature_2m);
+      document.getElementById("w-desc").textContent = info.desc;
+      document.getElementById("w-feels").textContent = `${Math.round(cur.apparent_temperature)}°C`;
+      document.getElementById("w-icon-box").textContent = info.icon;
+
+      const todayMin = Math.round(daily.temperature_2m_min[0]);
+      const todayMax = Math.round(daily.temperature_2m_max[0]);
+      document.getElementById("w-minmax").textContent = `Ελάχ: ${todayMin}° / Μέγ: ${todayMax}°`;
+
+      document.getElementById("w-humidity").textContent = `${cur.relative_humidity_2m}%`;
+      document.getElementById("w-wind").textContent = Math.round(cur.wind_speed_10m);
+      document.getElementById("w-wind-dir").textContent = getWindDirectionGreek(cur.wind_direction_10m);
+      document.getElementById("w-pressure").textContent = Math.round(cur.surface_pressure);
+      
+      const uvMax = daily.uv_index_max ? daily.uv_index_max[0] : 0;
+      let uvLevel = "Χαμηλός";
+      if (uvMax >= 8) uvLevel = "Πολύ Υψηλός";
+      else if (uvMax >= 6) uvLevel = "Υψηλός";
+      else if (uvMax >= 3) uvLevel = "Μέτριος";
+      document.getElementById("w-uv").innerHTML = `${uvMax.toFixed(1)} <span class="text-[10px] font-normal text-amber-300">${uvLevel}</span>`;
+
+      document.getElementById("w-clouds").textContent = `${cur.cloud_cover}%`;
+      document.getElementById("w-precip").textContent = cur.precipitation.toFixed(1);
+
+      // Hourly Strip (Next 24 Hours)
+      const hourlyContainer = document.getElementById("hourly-strip");
+      const currentIsoPrefix = cur.time ? cur.time.slice(0, 13) : "";
+      let startIndex = hourly.time.findIndex((t) => t.startsWith(currentIsoPrefix));
+      if (startIndex < 0) startIndex = 0;
+
+      let hourlyHtml = "";
+      for (let i = startIndex; i < Math.min(startIndex + 24, hourly.time.length); i++) {
+        const hourStr = i === startIndex ? "Τώρα" : hourly.time[i].split("T")[1];
+        const hInfo = getWeatherInfo(hourly.weather_code[i], hourly.is_day[i]);
+        const temp = Math.round(hourly.temperature_2m[i]);
+        const pop = hourly.precipitation_probability[i] || 0;
+
+        hourlyHtml += `
+          <div class="shrink-0 w-16 rounded-2xl p-2.5 flex flex-col items-center justify-between border ${i === startIndex ? 'bg-sky-500/20 border-sky-400/50' : 'bg-white/[0.04] border-white/10'}">
+            <span class="text-[11px] font-medium ${i === startIndex ? 'text-sky-300 font-bold' : 'text-slate-400'}">${hourStr}</span>
+            <span class="text-xl my-1.5">${hInfo.icon}</span>
+            <span class="text-sm font-bold text-white">${temp}°</span>
+            <span class="text-[10px] text-sky-400 mt-0.5">${pop > 0 ? `<i class="fa-solid fa-droplet text-[8px]"></i> ${pop}%` : '&nbsp;'}</span>
+          </div>
+        `;
+      }
+      hourlyContainer.innerHTML = hourlyHtml;
+
+      // 7-Day Forecast List
+      const dailyContainer = document.getElementById("daily-list");
+      const greekDays = ["Κυριακή", "Δευτέρα", "Τρίτη", "Τετάρτη", "Πέμπτη", "Παρασκευή", "Σάββατο"];
+      
+      let dailyHtml = "";
+      for (let d = 0; d < daily.time.length; d++) {
+        const dateObj = new Date(daily.time[d] + "T12:00:00");
+        const dayName = d === 0 ? "Σήμερα" : (d === 1 ? "Αύριο" : greekDays[dateObj.getDay()]);
+        const dInfo = getWeatherInfo(daily.weather_code[d], 1);
+        const minT = Math.round(daily.temperature_2m_min[d]);
+        const maxT = Math.round(daily.temperature_2m_max[d]);
+        const popMax = daily.precipitation_probability_max[d] || 0;
+
+        dailyHtml += `
+          <div class="bg-white/[0.04] hover:bg-white/[0.07] transition border border-white/10 rounded-2xl px-3.5 py-2.5 flex items-center justify-between gap-2">
+            <div class="w-24 shrink-0">
+              <div class="text-xs font-semibold text-white">${dayName}</div>
+              <div class="text-[10px] text-slate-400 truncate">${dInfo.desc}</div>
+            </div>
+            <div class="flex items-center gap-2">
+              <span class="text-xl">${dInfo.icon}</span>
+              ${popMax >= 15 ? `<span class="text-[10px] font-medium text-sky-400 w-8">${popMax}%</span>` : `<span class="w-8"></span>`}
+            </div>
+            <div class="flex items-center gap-2 text-xs font-mono">
+              <span class="text-slate-400">${minT}°</span>
+              <div class="w-12 h-1.5 rounded-full bg-slate-800 overflow-hidden">
+                <div class="h-full rounded-full bg-gradient-to-r from-sky-400 to-amber-400" style="width: 75%"></div>
+              </div>
+              <span class="text-white font-bold">${maxT}°</span>
+            </div>
+          </div>
+        `;
+      }
+      dailyContainer.innerHTML = dailyHtml;
+    }
+
+    // --- 11. UI CONTROLS & EVENT BINDINGS ---
+    function setupUIControls() {
+      document.querySelectorAll(".quick-city").forEach((btn) => {
+        btn.addEventListener("click", () => {
+          const lat = parseFloat(btn.dataset.lat);
+          const lon = parseFloat(btn.dataset.lon);
+          const name = btn.dataset.name;
+          const country = btn.dataset.country;
+          selectLocationAndFetch(lat, lon, name, country, true);
+        });
+      });
+
+      const btnBorders = document.getElementById("toggle-borders");
+      btnBorders.addEventListener("click", () => {
+        state.showBorders = !state.showBorders;
+        bordersGroup.visible = state.showBorders;
+        btnBorders.classList.toggle("active-toggle", state.showBorders);
+      });
+
+      const btnCountries = document.getElementById("toggle-countries");
+      btnCountries.addEventListener("click", () => {
+        state.showCountries = !state.showCountries;
+        btnCountries.classList.toggle("active-toggle", state.showCountries);
+      });
+
+      const btnLabels = document.getElementById("toggle-labels");
+      btnLabels.addEventListener("click", () => {
+        state.showLabels = !state.showLabels;
+        btnLabels.classList.toggle("active-toggle", state.showLabels);
+      });
+
+      const btnRotate = document.getElementById("toggle-rotate");
+      btnRotate.addEventListener("click", () => {
+        state.autoRotate = !state.autoRotate;
+        controls.autoRotate = state.autoRotate;
+        btnRotate.classList.toggle("active-toggle", state.autoRotate);
+      });
+
+      const btnLighting = document.getElementById("toggle-lighting");
+      const lightingLabel = document.getElementById("lighting-label");
+      btnLighting.addEventListener("click", () => {
+        state.fullLightMode = !state.fullLightMode;
+        if (state.fullLightMode) {
+          ambientLight.intensity = 1.35;
+          sunLight.intensity = 0.45;
+          lightingLabel.textContent = "Πλήρες Φως";
+        } else {
+          ambientLight.intensity = 0.25;
+          sunLight.intensity = 1.85;
+          lightingLabel.textContent = "Ημέρα / Νύχτα";
+        }
+        btnLighting.classList.toggle("active-toggle", !state.fullLightMode);
+      });
+
+      document.getElementById("btn-reset-view").addEventListener("click", () => {
+        flyToCoordinates(state.selectedLocation.lat, state.selectedLocation.lon, 13.5, true);
+      });
+
+      const helpModal = document.getElementById("help-modal");
+      document.getElementById("btn-help").addEventListener("click", () => helpModal.classList.remove("hidden"));
+      document.getElementById("close-help").addEventListener("click", () => helpModal.classList.add("hidden"));
+      document.getElementById("close-help-btn").addEventListener("click", () => helpModal.classList.add("hidden"));
+      helpModal.addEventListener("click", (e) => {
+        if (e.target === helpModal) helpModal.classList.add("hidden");
+      });
+
+      const drawer = document.getElementById("weather-drawer");
+      const chevron = document.getElementById("mobile-chevron");
+      const toggleDrawer = () => {
+        drawer.classList.toggle("drawer-collapsed");
+        const isCollapsed = drawer.classList.contains("drawer-collapsed");
+        chevron.className = isCollapsed ? "fa-solid fa-chevron-up text-xs" : "fa-solid fa-chevron-down text-xs";
+      };
+      document.getElementById("drawer-handle").addEventListener("click", toggleDrawer);
+      document.getElementById("mobile-toggle-btn").addEventListener("click", toggleDrawer);
+    }
+
+    function expandMobileDrawer() {
+      const drawer = document.getElementById("weather-drawer");
+      const chevron = document.getElementById("mobile-chevron");
+      drawer.classList.remove("drawer-collapsed");
+      if (chevron) chevron.className = "fa-solid fa-chevron-down text-xs";
+    }
+
+    function showToast(msg) {
+      const toast = document.getElementById("toast-message");
+      document.getElementById("toast-text").textContent = msg;
+      toast.style.opacity = "1";
+      clearTimeout(toast._timer);
+      toast._timer = setTimeout(() => {
+        toast.style.opacity = "0";
+      }, 3600);
+    }
+
+    function escapeHtml(str) {
+      if (!str) return "";
+      return str.replace(/[&<>"']/g, (m) => ({
+        "&": "&amp;",
+        "<": "&lt;",
+        ">": "&gt;",
+        '"': "&quot;",
+        "'": "&#39;"
+      }[m]));
+    }
+
+    function onWindowResize() {
+      camera.aspect = window.innerWidth / window.innerHeight;
+      camera.updateProjectionMatrix();
+      renderer.setSize(window.innerWidth, window.innerHeight);
+    }
+
+    // --- 12. MAIN ANIMATION LOOP ---
+    const clock = new THREE.Clock();
+
+    function animate() {
+      requestAnimationFrame(animate);
+
+      const delta = clock.getDelta();
+      const elapsed = clock.getElapsedTime();
+
+      if (cloudsMesh) {
+        cloudsMesh.rotation.y += 0.00018;
+      }
+
+      if (pinRingMesh) {
+        const scale = 1 + (elapsed % 1.5) * 1.4;
+        pinRingMesh.scale.set(scale, scale, 1);
+        pinRingMesh.material.opacity = Math.max(0, 0.85 - (elapsed % 1.5) * 0.56);
+      }
+
+      if (state.cameraFlyAnimation) {
+        const anim = state.cameraFlyAnimation;
+        anim.progress += delta / anim.duration;
+        const t = Math.min(1, anim.progress);
+        const ease = t < 0.5 ? 4 * t * t * t : 1 - Math.pow(-2 * t + 2, 3) / 2;
+
+        const startLen = anim.startPos.length();
+        const endLen = anim.endPos.length();
+        const currentLen = startLen + (endLen - startLen) * ease;
+
+        const dirStart = anim.startPos.clone().normalize();
+        const dirEnd = anim.endPos.clone().normalize();
+        const currentDir = new THREE.Vector3().lerpVectors(dirStart, dirEnd, ease).normalize();
+
+        camera.position.copy(currentDir.multiplyScalar(currentLen));
+
+        if (t >= 1) {
+          state.cameraFlyAnimation = null;
+          controls.autoRotate = anim.restoreRotate;
+        }
+      }
+
+      controls.update();
+      updateProjectedLabels();
+      renderer.render(scene, camera);
+    }
+
+    // --- 13. INITIALIZE ON WINDOW LOAD ---
+    window.onload = function () {
+      initGlobe();
+      setupSearch();
+      setupUIControls();
+      fetchWeatherForLocation(
+        state.selectedLocation.lat,
+        state.selectedLocation.lon,
+        state.selectedLocation.name,
+        state.selectedLocation.country
+      );
+      showToast("Κάντε κλικ οπουδήποτε στον πλανήτη ή αναζητήστε πόλη/χωριό");
+      animate();
+    };
+  </script>
+</body>
+</html>
